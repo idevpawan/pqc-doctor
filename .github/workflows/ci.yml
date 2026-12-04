@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Sample session exceeds the browser cookie limit
+        run: |
+          set +e
+          node dist/cli.js jwt examples/payload.json --json > /tmp/pqc-jwt.json
+          code=$?
+          set -e
+          test "$code" -eq 1
+          node --input-type=module -e "import fs from 'node:fs'; const report = JSON.parse(fs.readFileSync('/tmp/pqc-jwt.json', 'utf8')); if (report.critical < 1) process.exit(1);"

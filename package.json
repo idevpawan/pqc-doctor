@@ -1,0 +1,55 @@
+{
+  "name": "pqc-doctor",
+  "version": "0.1.0",
+  "description": "Check whether JWTs, cookies, HTTP headers, and database columns survive a move from ECDSA/RSA to ML-DSA and ML-KEM.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "pqc-doctor": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "pqc",
+    "post-quantum",
+    "ml-dsa",
+    "ml-kem",
+    "fips-203",
+    "fips-204",
+    "jwt",
+    "cli",
+    "security"
+  ],
+  "dependencies": {
+    "@clack/prompts": "^0.11.0",
+    "@noble/post-quantum": "^0.7.1",
+    "commander": "^14.0.2",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

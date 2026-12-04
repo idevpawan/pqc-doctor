@@ -1,0 +1,7 @@
+{
+  "sub": "user_123",
+  "email": "dev@example.com",
+  "role": "admin",
+  "iat": 1733270400,
+  "exp": 1733274000
+}

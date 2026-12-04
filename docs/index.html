@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pqc-doctor — will the token still fit?</title>
+    <meta
+      name="description"
+      content="Developer guide for pqc-doctor. Measure JWTs, HTTP headers, cookies, and database columns before moving from ES256 to ML-DSA."
+    />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect fill='%231d6b45' x='1' y='4' width='3' height='3'/%3E%3Crect fill='%231d6b45' x='1' y='9' width='8' height='3'/%3E%3Crect fill='%238d2e24' x='9' y='9' width='5' height='3'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,420;7..72,650&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.classList.add("animate");
+      }
+    </script>
+    <style>
+      :root {
+        --paper: #e6eee8;
+        --ink: #16241c;
+        --muted: #2c4036;
+        --line: #c3d1c7;
+        --pass: #1d6b45;
+        --fail: #8d2e24;
+        --code: #12201a;
+        --code-ink: #e7f2ea;
+        --mark: #0f6e62;
+        --measure: 68ch;
+        --page: 980px;
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-padding-top: 4.5rem; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: Literata, "Iowan Old Style", Palatino, serif;
+        font-size: 1.0625rem;
+        line-height: 1.6;
+        font-optical-sizing: auto;
+      }
+      a { color: var(--mark); text-underline-offset: 0.18em; }
+      a:hover { color: var(--ink); }
+      :focus-visible { outline: 2px solid var(--mark); outline-offset: 3px; }
+      .skip {
+        position: absolute;
+        left: 1rem;
+        top: -4rem;
+        background: var(--ink);
+        color: var(--paper);
+        padding: 0.4rem 0.7rem;
+      }
+      .skip:focus { top: 0.6rem; }
+
+      .wrap {
+        width: min(var(--page), calc(100% - 2rem));
+        margin: 0 auto;
+      }
+      header.top {
+        padding: 2.5rem 0 1.25rem;
+      }
+      .word {
+        margin: 0;
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.95rem;
+        font-weight: 500;
+      }
+      h1 {
+        margin: 0.7rem 0 0;
+        max-width: 18ch;
+        font-size: clamp(2.1rem, 5vw, 3.35rem);
+        font-weight: 650;
+        letter-spacing: -0.03em;
+        line-height: 1.12;
+      }
+      .lede {
+        max-width: var(--measure);
+        margin: 1rem 0 0;
+        color: var(--muted);
+        font-size: 1.15rem;
+      }
+
+      .ruler {
+        position: relative;
+        margin: 2rem 0 0;
+        padding: 0;
+      }
+      .scale {
+        position: relative;
+        height: 1.6rem;
+        margin-left: 11.5rem;
+        margin-right: 5.5rem;
+        border-bottom: 1px solid var(--line);
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .scale span { position: absolute; top: 0; }
+      .scale .zero { left: 0; }
+      .scale .cookie {
+        left: 50%;
+        transform: translateX(-50%);
+        color: var(--mark);
+      }
+      .scale .end { right: 0; }
+      .cookie-line {
+        position: absolute;
+        left: calc(11.5rem + (100% - 17rem) * 0.5);
+        top: 1.6rem;
+        bottom: 0;
+        width: 1px;
+        background: var(--mark);
+      }
+      .lane {
+        display: grid;
+        grid-template-columns: 11rem 1fr 5rem;
+        gap: 0.5rem;
+        align-items: center;
+        margin-top: 0.85rem;
+      }
+      .lane b {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        font-weight: 500;
+      }
+      .track {
+        height: 0.85rem;
+        background: rgba(22, 36, 28, 0.06);
+      }
+      .bar {
+        height: 100%;
+        width: var(--w);
+        display: flex;
+        background: var(--pass);
+      }
+      .bar .over { background: var(--fail); flex: 1; }
+      .bar .under { background: var(--pass); }
+      .size {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        text-align: right;
+      }
+      .size.fail { color: var(--fail); }
+      html.animate .bar { width: 0; }
+      html.animate.ready .bar { width: var(--w); transition: width 0.7s ease-out; }
+      .caption {
+        max-width: var(--measure);
+        margin: 0.9rem 0 0;
+        color: var(--muted);
+        font-size: 0.98rem;
+      }
+
+      nav.sections {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: color-mix(in srgb, var(--paper) 92%, transparent);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--line);
+      }
+      nav.sections ul {
+        display: flex;
+        gap: 1.25rem;
+        width: min(var(--page), calc(100% - 2rem));
+        margin: 0 auto;
+        padding: 0.75rem 0;
+        list-style: none;
+        overflow-x: auto;
+      }
+      nav.sections a {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.86rem;
+        color: var(--muted);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      nav.sections a[aria-current="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 0.25em; }
+
+      main { padding-bottom: 4rem; }
+      section {
+        padding: 2.4rem 0 0.2rem;
+        border-top: 1px solid var(--line);
+      }
+      section h2 {
+        margin: 0 0 0.8rem;
+        font-size: 1.7rem;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      section p { max-width: var(--measure); margin: 0.8rem 0; }
+      h3 {
+        margin: 1.4rem 0 0.4rem;
+        font-size: 1.15rem;
+        font-weight: 650;
+      }
+
+      .block {
+        position: relative;
+        max-width: 100%;
+        margin: 1rem 0 1.2rem;
+      }
+      pre {
+        margin: 0;
+        padding: 1rem 1.1rem;
+        overflow-x: auto;
+        background: var(--code);
+        color: var(--code-ink);
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.84rem;
+        line-height: 1.55;
+      }
+      pre code { font-family: inherit; }
+      .copy {
+        position: absolute;
+        top: 0.45rem;
+        right: 0.45rem;
+        border: 1px solid rgba(231, 242, 234, 0.35);
+        background: transparent;
+        color: var(--code-ink);
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.72rem;
+        padding: 0.2rem 0.45rem;
+        cursor: pointer;
+      }
+      .copy:hover { background: rgba(231, 242, 234, 0.08); }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1rem 0 1.2rem;
+        font-size: 0.98rem;
+      }
+      th, td {
+        text-align: left;
+        padding: 0.55rem 0.7rem 0.55rem 0;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .fail-text { color: var(--fail); }
+      .pass-text { color: var(--pass); }
+
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 1.4rem 0 2.5rem;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+
+      @media (max-width: 720px) {
+        .scale { margin-left: 0; margin-right: 0; }
+        .cookie-line { display: none; }
+        .lane { grid-template-columns: 1fr auto; }
+        .lane b { grid-column: 1 / -1; }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#install">Skip to the guide</a>
+    <div class="wrap">
+      <header class="top">
+        <p class="word">pqc-doctor</p>
+        <h1>Your cookie will not fit the new signature.</h1>
+        <p class="lede">
+          ML-DSA-65 signatures are 3,309 bytes. ES256 signatures are 64. This CLI signs both, counts the cookie and the header, and asks your server where the request dies.
+        </p>
+        <figure class="ruler">
+          <div class="scale" aria-hidden="true">
+            <span class="zero">0</span>
+            <span class="cookie">4,096 cookie</span>
+            <span class="end">8,192 nginx</span>
+          </div>
+          <div class="cookie-line" aria-hidden="true"></div>
+          <div class="lane">
+            <b>ES256</b>
+            <div class="track"><div class="bar" style="--w: 3.03%"></div></div>
+            <span class="size">248 B</span>
+          </div>
+          <div class="lane">
+            <b>ES256+ML-DSA-65</b>
+            <div class="track">
+              <div class="bar" style="--w: 57.05%">
+                <span class="under" style="width: 87.6%"></span>
+                <span class="over"></span>
+              </div>
+            </div>
+            <span class="size fail">4,674 B</span>
+          </div>
+          <figcaption class="caption">
+            Same session claims (<code>sub</code>, <code>email</code>, <code>role</code>, <code>iat</code>, <code>exp</code>). The green portion of the hybrid token still fits in a 4,096-byte cookie. The red portion is why the browser drops it. The scale stops at Nginx’s 8 KB header buffer.
+          </figcaption>
+        </figure>
+      </header>
+    </div>
+
+    <nav class="sections" aria-label="On this page">
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#jwt">jwt</a></li>
+        <li><a href="#probe">probe</a></li>
+        <li><a href="#schema">schema</a></li>
+        <li><a href="#limits">Limits</a></li>
+        <li><a href="#ci">CI</a></li>
+      </ul>
+    </nav>
+
+    <main class="wrap" id="install">
+      <section>
+        <h2>Install</h2>
+        <p>Node.js 22 or newer. No native build. <code>npx</code> is enough once the package is on npm:</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>npx pqc-doctor jwt '{"sub":"user_123","role":"admin"}'</code></pre>
+        </div>
+        <p>From a checkout of this repo, build once and call the local binary:</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>npm install
+npm run build
+node dist/cli.js jwt examples/payload.json</code></pre>
+        </div>
+        <p>Exit <code>0</code> when nothing critical failed, <code>1</code> when a cookie, header, probe ceiling, or column would truncate, and <code>2</code> when the input itself is wrong. A failing exit is the result you want in CI.</p>
+      </section>
+
+      <section id="jwt">
+        <h2>Measure a token</h2>
+        <p>Pass a compact JWT, a JSON object of claims, or a path to a file that contains either. The command keeps your claims and mints a fresh ES256 token, pure ML-DSA-44/65/87 tokens, and hybrid tokens whose signature is the ES256 signature followed by the ML-DSA signature.</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>npx pqc-doctor jwt examples/payload.json
+npx pqc-doctor jwt eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEyMyJ9.sig
+npx pqc-doctor jwt '{"sub":"user_123","role":"admin"}' --cookie-name app_session</code></pre>
+        </div>
+        <p>Every minted token is verified before it is measured. ML-DSA signing is deterministic, and the signature length is fixed for each parameter set, so the byte counts do not move between runs.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Profile</th>
+              <th class="num">Token</th>
+              <th class="num">× ES256</th>
+              <th class="num">Cookie</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ES256</td>
+              <td class="num">248 B</td>
+              <td class="num">1.0×</td>
+              <td class="num">256 B</td>
+              <td class="pass-text">pass</td>
+            </tr>
+            <tr>
+              <td>ML-DSA-44</td>
+              <td class="num">3,395 B</td>
+              <td class="num">13.7×</td>
+              <td class="num">3,403 B</td>
+              <td>close to the cookie limit</td>
+            </tr>
+            <tr>
+              <td>ML-DSA-65</td>
+              <td class="num">4,580 B</td>
+              <td class="num">18.5×</td>
+              <td class="num">4,588 B</td>
+              <td class="fail-text">cookie fails</td>
+            </tr>
+            <tr>
+              <td>ES256+ML-DSA-65</td>
+              <td class="num">4,674 B</td>
+              <td class="num">18.8×</td>
+              <td class="num">4,682 B</td>
+              <td class="fail-text">cookie fails by 586 B</td>
+            </tr>
+            <tr>
+              <td>ES256+ML-DSA-87</td>
+              <td class="num">6,431 B</td>
+              <td class="num">25.9×</td>
+              <td class="num">6,439 B</td>
+              <td class="fail-text">cookie fails</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>The cookie column is <code>session=&lt;token&gt;</code>, which is what Chrome counts toward 4,096 bytes. <code>--cookie-name</code> changes that name. <code>--json</code> prints the tokens and findings. <code>--ci</code> prints a Markdown table for a pull request. Pass one of those flags, not both.</p>
+        <h3>What “hybrid” means here</h3>
+        <p>
+          <code>base64url(header).base64url(payload).base64url(es256 || ml-dsa)</code>.
+          The ES256 half is 64-byte IEEE P1363. The ML-DSA half is the raw FIPS 204 signature from <code>@noble/post-quantum</code>. Concatenation is the lower bound. A JSON composite wrapper is larger.
+        </p>
+        <p>ML-KEM-768 is reported beside the tokens because it is not a signature. The encapsulation key is 1,184 bytes, the ciphertext is 1,088 bytes, and the shared secret stays 32 bytes.</p>
+      </section>
+
+      <section id="probe">
+        <h2>Find the 431</h2>
+        <p>Start the app, then point the probe at a health URL you control. It binary-searches <code>Authorization</code>, <code>Cookie</code>, and <code>X-Signature</code> until it finds the smallest line the server rejects.</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>npx pqc-doctor probe http://localhost:3000/api/health --compare examples/payload.json</code></pre>
+        </div>
+        <p>A 401 or a 404 still means the header fit. A new 400, 431, or 502, or a dropped connection, is the ceiling. The command then says which minted tokens are larger than that ceiling.</p>
+        <p>To see a 431 without your own app, run the sample server in this repo. It rejects an Authorization line over 4,096 bytes. Node’s own parser still enforces about 16 KB on the other headers.</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>node examples/limit-server.mjs
+npx pqc-doctor probe http://127.0.0.1:3000/api/health --compare examples/payload.json</code></pre>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Header</th>
+              <th class="num">Highest pass</th>
+              <th class="num">First failure</th>
+              <th>Failure</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Authorization</td>
+              <td class="num">4,096 B</td>
+              <td class="num">4,097 B</td>
+              <td class="fail-text">HTTP 431</td>
+            </tr>
+            <tr>
+              <td>Cookie</td>
+              <td class="num">16,210 B</td>
+              <td class="num">16,211 B</td>
+              <td class="fail-text">HTTP 431</td>
+            </tr>
+            <tr>
+              <td>X-Signature</td>
+              <td class="num">16,210 B</td>
+              <td class="num">16,211 B</td>
+              <td class="fail-text">HTTP 431</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>The ES256 Authorization line is 272 bytes and fits. The ES256+ML-DSA-65 line is 4,698 bytes, so this server rejects it. Cookie and <code>X-Signature</code> break later, at Node’s default header limit, because the sample server only inspects Authorization.</p>
+        <p>Local and private hosts are allowed. A public staging host needs <code>--allow-remote</code>. Cloud metadata addresses are refused. The search stops at 64 KB. <code>--header authorization</code> probes one header. <code>--max-bytes</code> and <code>--timeout</code> change the search budget and the per-request wait.</p>
+      </section>
+
+      <section id="schema">
+        <h2>Check the column</h2>
+        <p>Point it at a SQL file, a Prisma schema, a Drizzle or TypeORM source file, or a directory. It looks for names that store tokens, signatures, keys, certificates, or secrets, and for a declared length that cannot hold them.</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>npx pqc-doctor schema prisma/schema.prisma
+npx pqc-doctor schema migrations/
+npx pqc-doctor schema examples/schema.sql</code></pre>
+        </div>
+        <p><code>refresh_token VARCHAR(255)</code> is critical. Use <code>TEXT</code>. A column that is already several kilobytes but still shorter than an 8 KB header line is told to use <code>VARCHAR(8192)</code>. <code>session_id VARCHAR(36)</code> is left alone. Commented-out SQL is ignored.</p>
+        <p>The scan understands <code>VARCHAR(n)</code> and <code>CHARACTER VARYING(n)</code>, Prisma <code>@db.VarChar(n)</code>, Drizzle <code>varchar("column", { length })</code>, and TypeORM <code>@Column({ type: "varchar", length })</code>.</p>
+      </section>
+
+      <section id="limits">
+        <h2>What the bytes mean</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>What is counted</th>
+              <th class="num">Limit</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Browser cookie</td>
+              <td><code>session=&lt;token&gt;</code></td>
+              <td class="num">4,096 B</td>
+            </tr>
+            <tr>
+              <td>Nginx header buffer</td>
+              <td>one header line, including CRLF</td>
+              <td class="num">8,192 B</td>
+            </tr>
+            <tr>
+              <td>Node.js header limit</td>
+              <td>one header line, as a lower bound on the whole block</td>
+              <td class="num">16,384 B</td>
+            </tr>
+            <tr>
+              <td>AWS ALB</td>
+              <td>one header line against the 16 KB block</td>
+              <td class="num">16,384 B</td>
+            </tr>
+            <tr>
+              <td>Cloudflare</td>
+              <td>one header line against the 32 KB block</td>
+              <td class="num">32,768 B</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>A line under the ALB or Cloudflare budget can still fail once <code>Host</code>, <code>Cookie</code>, and <code>User-Agent</code> are added. <code>probe</code> measures that combined ceiling on a server you run. A value within 80% of a limit is a warning and does not fail the command.</p>
+      </section>
+
+      <section id="ci">
+        <h2>Fail the pull request</h2>
+        <p>The Markdown still lands in the GitHub step summary when the step exits 1. That exit is the check doing its job.</p>
+        <div class="block">
+          <button class="copy" type="button" data-copy>Copy</button>
+          <pre><code>name: pqc
+on: [pull_request]
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Post-quantum size check
+        run: npx --yes pqc-doctor jwt examples/payload.json --ci &gt;&gt; "$GITHUB_STEP_SUMMARY"</code></pre>
+        </div>
+        <p>A schema scan, or a probe against an app the job has already started, uses the same <code>--ci</code> flag. <code>--json</code> is the format to parse yourself.</p>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>Sizes are from <code>examples/payload.json</code> in this repository. The tool is MIT licensed.</p>
+      </div>
+    </footer>
+
+    <script>
+      document.querySelectorAll("[data-copy]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const code = button.parentElement.querySelector("code");
+          const text = code.innerText.replace(/\u00a0/g, " ");
+          try {
+            await navigator.clipboard.writeText(text);
+            const previous = button.textContent;
+            button.textContent = "Copied";
+            setTimeout(() => { button.textContent = previous; }, 1200);
+          } catch {
+            button.textContent = "Select the command";
+          }
+        });
+      });
+
+      const links = [...document.querySelectorAll("nav.sections a")];
+      const sections = links
+        .map((link) => document.querySelector(link.getAttribute("href")))
+        .filter(Boolean);
+      const mark = () => {
+        const y = window.scrollY + 96;
+        let current = sections[0];
+        for (const section of sections) {
+          if (section.offsetTop <= y) current = section;
+        }
+        for (const link of links) {
+          const on = current && link.getAttribute("href") === `#${current.id}`;
+          link.toggleAttribute("aria-current", Boolean(on));
+        }
+      };
+      document.addEventListener("scroll", mark, { passive: true });
+      mark();
+      window.addEventListener("load", () => document.documentElement.classList.add("ready"));
+    </script>
+  </body>
+</html>
